@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DT OptiFuel — Calculator Consum Combustibil și Cost Traseu</title>
+    <meta name="description" content="Calculează rapid consumul real de combustibil, costul traseului și durata călătoriei pe baza scenariilor de trafic și a specificațiilor mașinii.">
+
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        body { background-color: #f4f6f9; color: #222; padding: 20px; }
+        .container { max-width: 1100px; margin: 0 auto; background: #fff; padding: 25px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.08); }
+        h1 { font-size: 1.8rem; margin-bottom: 5px; color: #1a237e; }
+        .subtitle { color: #555; margin-bottom: 20px; font-size: 0.95rem; }
+
+        .grid-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 15px; margin-bottom: 20px; }
+        .form-group { display: flex; flex-direction: column; }
+        label { font-weight: 600; font-size: 0.9rem; margin-bottom: 5px; color: #333; }
+        input, select { padding: 10px; border: 1px solid #ccc; border-radius: 8px; font-size: 0.95rem; }
+        button { width: 100%; padding: 12px; background-color: #1f77b4; color: white; border: none; border-radius: 8px; font-size: 1rem; font-weight: bold; cursor: pointer; transition: background 0.2s; }
+        button:hover { background-color: #155a8a; }
+        button:disabled { background-color: #9bbcd1; cursor: not-allowed; }
+
+        .eroare { display: none; margin-top: 15px; padding: 12px; background: #ffebee; color: #c62828; border-radius: 8px; font-weight: 500; }
+
+        .rezultate { display: none; margin-top: 25px; }
+        .carduri { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 20px; }
+        .card { background: #f8f9fa; border: 1px solid #e0e0e0; border-radius: 10px; padding: 15px; text-align: center; }
+        .card-label { font-size: 0.8rem; color: #666; margin-bottom: 5px; }
+        .card-val { font-size: 1.4rem; font-weight: bold; color: #1a237e; }
+        .card-val.cost { color: #2e7d32; }
+
+        #map { height: 450px; width: 100%; border-radius: 10px; border: 1px solid #ddd; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>⚡ DT OptiFuel — Optimizare Consum și Estimare Cost</h1>
+    <p class="subtitle">Calculator inteligent pentru estimarea consumului real și a costului pe orice traseu rutier.</p>
+
+    <form id="calcForm">
+        <div class="grid-form">
+            <div class="form-group">
+                <label for="plecare">📍 Punct de plecare</label>
+                <input type="text" id="plecare" value="Buzău" required placeholder="Ex: Buzău">
+            </div>
+            <div class="form-group">
+                <label for="sosire">🏁 Punct de sosire</label>
+                <input type="text" id="sosire" value="București, Splaiul Independenței 290" required placeholder="Ex: București">
+            </div>
+            <div class="form-group">
+                <label for="scenariu">🚦 Scenariu de trafic</label>
+                <select id="scenariu">
+                    <option value="B" selected>Scenariul B - Trafic normal</option>
+                    <option value="A">Scenariul A - Oră de vârf</option>
+                    <option value="C">Scenariul C - Trafic nocturn</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="masa">⚖️ Masă vehicul (kg)</label>
+                <input type="number" id="masa" value="1500" min="500" max="5000" required>
+            </div>
+            <div class="form-group">
+                <label for="incarcare">📦 Încărcătură adăugată (kg)</label>
+                <input type="number" id="incarcare" value="0" min="0" max="2000">
+            </div>
+            <div class="form-group">
+                <label for="consum_mixt">⛽ Consum mixt declarat (L/100km)</label>
+                <input type="number" id="consum_mixt" value="6.5" step="0.1" min="1" max="30" required>
+            </div>
+            <div class="form-group">
+                <label for="pret">💰 Preț combustibil (RON/L)</label>
+                <input type="number" id="pret" value="7.30" step="0.01" min="1" max="20" required>
+            </div>
+        </div>
+
+        <button type="submit" id="btnCalc">🚀 Calculează Traseul, Consumul și Costul</button>
+    </form>
+
+    <div id="eroare" class="eroare"></div>
+
+    <div id="rezultate" class="rezultate">
+        <div class="carduri">
+            <div class="card">
+                <div class="card-label">Distanță Traseu</div>
+                <div class="card-val" id="valDistanta">-</div>
+            </div>
+            <div class="card">
+                <div class="card-label">Timp Estimat</div>
+                <div class="card-val" id="valTimp">-</div>
+            </div>
+            <div class="card">
+                <div class="card-label">Consum Total</div>
+                <div class="card-val" id="valConsumTotal">-</div>
+            </div>
+            <div class="card">
+                <div class="card-label">Consum Mediu Real</div>
+                <div class="card-val" id="valConsumMediu">-</div>
+            </div>
+            <div class="card">
+                <div class="card-label">Cost Total Estimativ</div>
+                <div class="card-val cost" id="valCost">-</div>
+            </div>
+        </div>
+
+        <div id="map"></div>
+    </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+    const API_URL = "http://127.0.0.1:8000/calculeaza";
+    let map = null;
+    let routeLayer = null;
+    let startMarker = null;
+    let endMarker = null;
+
+    function formateazaTimp(minuteTotale) {
+        const ore = Math.floor(minuteTotale / 60);
+        const min = Math.round(minuteTotale % 60);
+        return ore > 0 ? `${ore}h ${min}m` : `${min}m`;
+    }
+
+    function initHarta() {
+        if (!map) {
+            map = L.map('map').setView([45.15, 26.82], 7);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '&copy; OpenStreetMap contributors'
+            }).addTo(map);
+        }
+    }
+
+    document.getElementById('calcForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const btn = document.getElementById('btnCalc');
+        const eroareDiv = document.getElementById('eroare');
+        const rezultateDiv = document.getElementById('rezultate');
+
+        eroareDiv.style.display = 'none';
+        btn.disabled = true;
+        btn.textContent = 'Se calculează...';
+
+        const payload = {
+            plecare: document.getElementById('plecare').value,
+            sosire: document.getElementById('sosire').value,
+            scenariu: document.getElementById('scenariu').value,
+            masa_kg: parseFloat(document.getElementById('masa').value),
+            incarcare_kg: parseFloat(document.getElementById('incarcare').value) || 0,
+            consum_mixt_declarat: parseFloat(document.getElementById('consum_mixt').value),
+            pret_combustibil: parseFloat(document.getElementById('pret').value)
+        };
+
+        try {
+            const response = await fetch(API_URL, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+
+            const data = await response.json();
+            if (!response.ok) {
+                throw new Error(data.detail || 'A apărut o eroare la calcul.');
+            }
+
+            document.getElementById('valDistanta').textContent = `${data.distanta_km} km`;
+            document.getElementById('valTimp').textContent = formateazaTimp(data.durata_min);
+            document.getElementById('valConsumTotal').textContent = `${data.consum_total_l} L`;
+            document.getElementById('valConsumMediu').textContent = `${data.consum_mediu_100} l/100`;
+            document.getElementById('valCost').textContent = `${data.cost_total_ron} RON`;
+
+            rezultateDiv.style.display = 'block';
+            initHarta();
+
+            if (routeLayer) map.removeLayer(routeLayer);
+            if (startMarker) map.removeLayer(startMarker);
+            if (endMarker) map.removeLayer(endMarker);
+
+            startMarker = L.marker(data.start).addTo(map).bindPopup('Plecare');
+            endMarker = L.marker(data.end).addTo(map).bindPopup('Sosire');
+            routeLayer = L.polyline(data.traseu, { color: '#1f77b4', weight: 5 }).addTo(map);
+
+            map.invalidateSize();
+            map.fitBounds(routeLayer.getBounds(), { padding: [30, 30] });
+
+        } catch (err) {
+            eroareDiv.textContent = err.message;
+            eroareDiv.style.display = 'block';
+        } finally {
+            btn.disabled = false;
+            btn.textContent = '🚀 Calculează Traseul, Consumul și Costul';
+        }
+    });
+</script>
+</body>
+</html>
